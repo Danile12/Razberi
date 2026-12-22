@@ -1,5 +1,7 @@
 # Release files and local build output
 *.exe
+*.exe.sig
+*.new.bak
 *.apk
 *.aab
 *.idsig
@@ -25,6 +27,10 @@ phone.dat
 Profile/
 Runtime/
 hotkeys.off
+updates.off
+updates.checked
+clipboard.enabled
+reminders.json
 
 # Editor and OS files
 .vs/
