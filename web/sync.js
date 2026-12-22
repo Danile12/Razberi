@@ -2,10 +2,8 @@
 
 // Each side exposes the same small set of operations. Only revisions cross
 // the wire on an idle sync; file bytes travel in bounded, ordered chunks.
-function syncPeer(store, onChange) {
-  const chunkSize = 192 * 1024;
+function validateRecord(e) {
   const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-  let upload;
   function check(condition) {
     if (!condition) throw new Error('Некорректные данные синхронизации');
   }
@@ -17,6 +15,9 @@ function syncPeer(store, onChange) {
       return {id:e.id, updated:e.updated, rev:e.rev, deleted:true};
     }
     check(Number.isSafeInteger(e.created) && typeof e.text === 'string' && typeof e.pinned === 'boolean');
+    check(e.tags===undefined || Array.isArray(e.tags) && e.tags.every(t=>typeof t==='string'));
+    for (const key of ['collection','previewTitle','previewText','ocr','cover']) check(e[key]===undefined || typeof e[key]==='string');
+    check(e.due===undefined || Number.isSafeInteger(e.due));
     check(['inbox','trash','archive'].includes(e.folder));
     check(['note','command','link','image','file'].includes(e.kind));
     if (['image','file'].includes(e.kind)) {
@@ -25,6 +26,13 @@ function syncPeer(store, onChange) {
     } else check(e.name === undefined && e.size === undefined);
     return e;
   }
+  return validate(e);
+}
+function syncPeer(store, onChange) {
+  const chunkSize=192*1024;
+  const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  let upload;
+  function check(condition) {if(!condition)throw new Error('Некорректные данные синхронизации');}
   async function commit(entry, blob) {
     if (await store.merge(entry, blob)) await onChange(entry);
     return true;
@@ -37,10 +45,10 @@ function syncPeer(store, onChange) {
         ({id, updated:updated || created, rev, deleted}));
     }
     if (op === 'write') {
-      const e = validate(request.entry);
+      const e = validateRecord(request.entry);
       upload = null;
       if (!e.name) return commit(e);
-      const type = /^image\/(png|jpe?g|gif|webp|bmp|avif)$/i.test(request.type) ?
+      const type = e.voice ? 'audio/webm' : /^image\/(png|jpe?g|gif|webp|bmp|avif)$/i.test(request.type) ?
         request.type : 'application/octet-stream';
       upload = {entry:e, parts:[], type, bytes:0};
       return true;
@@ -214,7 +222,8 @@ function showSync() {
     if (isPhone) action('Синхронизировать', () => runSync());
     else action('Готово', () => detail.close());
   } else if (!isPhone && syncState.code) {
-    add('p', '', 'На телефоне откройте «Синхронизация» и введите адрес ПК:');
+    add('p', '', 'В «Синхронизации» на телефоне отсканируйте QR-код или введите адрес вручную.');
+    pairingQr(syncState,add('div','qr-wrap'));
     add('div', 'address', syncState.host);
     add('p', 'muted', 'Сверьте отпечаток на обоих экранах:');
     add('div', 'address', syncState.fingerprint);
@@ -226,6 +235,7 @@ function showSync() {
     add('p', 'muted', 'Библиотеки объединятся, включая файлы, архив и корзину. Удаление навсегда действует на обоих устройствах.');
     if (isPhone) {
       add('p', 'muted', 'На ПК нажмите «Синхронизация» → «Подключить телефон».');
+      detail.append(button('camera','Сканировать QR-код',scanPairing,'soft'));
       const label = add('label', '', 'Адрес ПК');
       const host = el('input');
       host.placeholder = '192.168.1.10';

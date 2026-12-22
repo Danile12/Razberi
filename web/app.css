@@ -44,6 +44,14 @@ nav button.active .num{color:#66571f}
 .key-toggle{width:100%;padding:0;justify-content:space-between;font-size:16px;font-weight:620}
 .toggle-track{display:flex;align-items:center;width:46px;height:26px;padding:3px;background:#a4a49d;border-radius:20px}
 .toggle-track:after{content:'';width:20px;height:20px;background:white;border-radius:50%;box-shadow:0 1px 3px #0002}
+#settings.has-update:after{content:'';margin-left:auto;background:var(--yellow);border-radius:50%;height:9px;width:9px}
+#updatePanel{border-top:1px solid var(--line);padding-top:12px}
+.version-label{font-size:13px;font-weight:600;color:var(--muted)}
+.update-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.update-row button{font-size:14px;min-height:39px}
+#updatePanel p{margin:6px 0 12px}
+.release-notes{font-size:14px;max-height:42vh;overflow:auto}
+#installInfo:empty{display:none}
 [aria-checked=true] .toggle-track{background:var(--yellow);justify-content:flex-end}
 #sync[data-state=ok] .icon{color:#148468}
 #sync[data-state=busy] .icon{color:#bb8114;animation:rotate 1.4s linear infinite}
@@ -236,3 +244,57 @@ dialog #notice{left:50%;bottom:8px}
   #sync,#sync[hidden]+#settings{margin-top:14px}
   nav button,#help,#settings,#sync{min-height:41px}
 }
+html[data-locked] body>:not(#gate){visibility:hidden!important}
+#gate{max-width:380px}
+#gate button+button{margin-left:8px}
+#gate::backdrop{background:var(--paper)}
+#organize,#tools{gap:12px;justify-content:start;padding:0 14px;min-height:42px;font-size:14.5px;font-weight:520}
+#organize{margin-top:3px}
+.option-row{display:flex;width:100%;justify-content:flex-start;min-height:44px;gap:12px;text-align:left;white-space:normal}
+.option-row .symbol{color:var(--muted)}
+.field{display:block;font-size:14px;font-weight:600;margin:12px 0}
+dialog .field input{margin:5px 0 0;font-weight:400;font-size:16px}
+.pills{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0 18px}
+.pills button{white-space:normal;overflow-wrap:anywhere;max-width:100%;font-size:14px}
+.bio-label{display:flex;align-items:center;gap:10px}
+.bio-label input{width:auto}
+.meta-tags{font-size:12px;color:var(--muted);overflow-wrap:anywhere;line-height:1.55;margin-bottom:8px}
+.rows .meta-tags,h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#extras.marked{background:#ffdf78;color:#423820}
+video,audio{width:100%;max-height:42vh}
+.qr-wrap{text-align:center}
+.pair-qr{width:min(235px,64vw);height:auto;image-rendering:pixelated;border-radius:12px}
+dialog.sync p{margin:8px 0}
+dialog.sync .address{overflow-wrap:anywhere}
+#miniHeader{display:none}
+.mini #miniHeader{display:flex;align-items:center;margin-bottom:5px}
+.mini #miniHeader button{font-size:13px;min-height:28px}
+.mini aside,.mini header,.mini .toolbar,.mini #feed,.mini #empty,.mini #voice,.mini #extras{display:none}
+.mini .page{padding:10px 0}
+.mini main{padding:0 10px;margin:0}
+.mini #draft{min-height:58px;max-height:70px}
+.mini #composer{padding:12px}
+:root[data-accent=mint]{--yellow:#7de3bd;--highlight:#b8f3da}
+:root[data-accent=violet]{--yellow:#bda6ff;--highlight:#e0d6ff}
+:root[data-accent=blue]{--yellow:#8bc9ff;--highlight:#cae7ff}
+:root[data-accent] nav button.active{background:var(--highlight,#ffe895)}
+:root[data-accent] button.primary:hover{background:var(--yellow);filter:brightness(.96)}
+:root[data-density=small] #feed:not(.rows){grid-template-columns:repeat(auto-fill,minmax(min(100%,196px),1fr))}
+:root[data-density=large] #feed:not(.rows){grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
+:root[data-density=small] article{padding:11px;font-size:14px}
+:root[data-density=large] article{padding:20px;font-size:17px}
+:root[data-font=system]{font-family:system-ui,sans-serif}
+:root[data-font=serif]{font-family:Georgia,serif}
+@media(max-height:880px){
+  aside{padding-top:14px;padding-bottom:12px}
+  nav button,#help,#settings,#sync,#organize,#tools{min-height:38px}
+  .brand{margin-bottom:13px}
+  .caption{padding:13px 10px 8px;margin-top:10px}
+  #sync{margin-top:12px}
+}
+@media(max-width:480px){
+  .actions button:not(.primary){min-width:32px;width:32px;padding:0}
+  .actions .primary{padding:0 10px;font-size:13px}
+  .field input{min-width:0}
+}
+@media(max-width:344px){#paste{display:none}}

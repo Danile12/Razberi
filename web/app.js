@@ -94,10 +94,12 @@ function fileItem(blob, caption) {
 async function save(items, originalDraft) {
   if (!items.length || !ready) return;
   try {
+    if (originalDraft !== undefined) for (const {entry} of items) Object.assign(entry,draftMeta);
     await storage.add(items);
     if (draft.value === originalDraft) {
       draft.value = '';
       mode = 'auto';
+      resetMeta();
       resizeDraft();
     }
     entries.push(...items.map(item => item.entry));
@@ -105,6 +107,7 @@ async function save(items, originalDraft) {
     channel?.postMessage('refresh');
     navigate('inbox');
     toast(items.length > 1 ? `Сохранено во входящие: ${items.length}` : 'Сохранено во входящие');
+    if (document.body.classList.contains('mini') && !detail.open) win('dismiss');
     return true;
   } catch (error) { problem(error); }
 }
@@ -165,6 +168,7 @@ async function download(entry) {
   } catch { toast('Не удалось получить файл'); }
 }
 function belongs(entry, key) {
+  if (key === 'group') return entry.folder !== 'trash' && matchesGroup(entry);
   if (key === 'pin') return entry.pinned && entry.folder !== 'trash';
   if (key in kinds) return entry.kind === key && entry.folder !== 'trash';
   return entry.folder === key;
@@ -192,12 +196,14 @@ function navigation(id, items) {
 function render() {
   navigation('#folders', folders);
   navigation('#kinds', kinds);
-  const title = folders[section] || kinds[section];
+  scheduleReminders();
+  $('#collections').replaceChildren(...[...new Set(entries.map(e=>e.collection).filter(Boolean))].map(name=>el('option','',name)));
+  const title = section==='group'?groupFilter.title:folders[section] || kinds[section];
   $('h1').textContent = title;
   const words = query.value.toLowerCase().trim().split(/\s+/);
   visible = entries.filter(e => {
     if (!belongs(e, section)) return false;
-    const contents = `${e.name || ''} ${e.text}`.toLowerCase();
+    const contents = `${e.name || ''} ${e.text} ${describe(e)} ${e.ocr||''} ${e.previewTitle||''} ${e.previewText||''}`.toLowerCase();
     return words.every(w => contents.includes(w));
   }).sort((a, b) => (a.created - b.created) * (order === 'new' ? -1 : 1));
   $('#count').textContent = visible.length;
@@ -213,6 +219,7 @@ function render() {
   $('#empty').hidden = visible.length > 0;
   if (visible.length) return;
   const hints = {
+    group:['Записей нет','Здесь появятся подходящие записи.'],
     inbox:['Карман пока пуст', window.Pocket ?
       'Запишите мысль или отправьте сюда файл через «Поделиться».' :
       'Вставьте скриншот через Ctrl + V, перетащите файл или запишите мысль выше.'],
@@ -290,12 +297,19 @@ function paragraph(text) {
 }
 function content(e, full) {
   const box = el('div', full ? 'content' : 'preview');
+  if (describe(e)) box.append(el('div','meta-tags',describe(e)));
+  if (e.voice && full) playVoice(e,box);
+  if (full && e.ocr) box.append(el('p','',e.ocr),button('copy','Скопировать текст',()=>copy(e.ocr),'soft'));
   if (e.kind === 'image' && (full || !rows)) box.append(picture(e, full));
   if (e.name) box.append(el('h3', '', e.name), el('p', 'muted', size(e.size)));
   if (e.kind === 'link') {
     const url = webURL(e.text);
     if (url) {
-      box.append(el('h3', '', url.hostname));
+      if (e.cover && /^data:image\/(?:jpeg|png|webp);base64,/.test(e.cover) && (full || !rows)) {
+        const img = el('img',full?'full':''); img.src=e.cover;box.append(img);
+      }
+      box.append(el('h3', '', e.previewTitle || url.hostname));
+      if (e.previewText) box.append(el('p','muted',e.previewText));
       if (full) {
         const a = externalLink(e.text, url);
         a.append(' ', symbol('external'));
@@ -378,6 +392,7 @@ function deleteButton(e, next) {
   }, 'danger', true);
 }
 function dialog(title, kind, cls) {
+  cleanupMedia();
   notice.hidden = true;
   document.body.append(notice);
   detail.querySelectorAll('img').forEach(release);
@@ -404,11 +419,17 @@ function showEntry(e, review) {
     if (e.name) bottom.append(button('download', 'Скачать', () => download(e), 'soft'));
     bottom.append(transferButton(e, false));
   }
-  detail.append(meta, content(e, true), bottom);
+  detail.append(meta, content(e, true));
+  if (!review && e.folder!=='trash' && e.kind==='image')
+    detail.append(button('search','Распознать текст',()=>ocr(e),'soft'));
+  if (!review && e.folder!=='trash' && e.kind==='link' && webURL(e.text)?.protocol==='https:')
+    detail.append(button('external','Загрузить превью сайта',()=>linkPreview(e),'soft'));
+  detail.append(bottom);
 }
 function edit(e) {
   dialog('Изменить запись', e.kind);
   const text = el('textarea');
+  const form = grouping(e);
   text.value = e.text;
   text.placeholder = e.name ? 'Комментарий к файлу' : labels[e.kind];
   text.setAttribute('aria-label', text.placeholder);
@@ -417,13 +438,15 @@ function edit(e) {
     const value = text.value.trim();
     if (!value && !e.name) return toast('Введите текст');
     if (e.kind === 'link' && !webURL(value)) return toast('Укажите ссылку с http:// или https://');
-    change(e, {text:value}, 'Изменения сохранены');
+    const patch = {text:value,...form.values()};
+    if(e.kind==='link' && value!==e.text) Object.assign(patch,{previewTitle:'',previewText:'',cover:''});
+    change(e, patch, 'Изменения сохранены');
   }
   text.onkeydown = event => {
     if (prefs.keys && event.ctrlKey && event.key === 'Enter') commit();
   };
   bottom.append(button(null, 'Отмена', () => showEntry(e)), el('div', 'spacer'), button('check', 'Сохранить', commit, 'primary'));
-  detail.append(text, bottom);
+  detail.append(text, form.box, bottom);
   text.focus();
 }
 function review() {
@@ -447,7 +470,9 @@ function help() {
     ['Быстрый ввод', window.Pocket ?
       'Отправляйте текст, ссылки и файлы из других приложений через «Поделиться» → «Разбери потом».' :
       'Ctrl + Enter сохраняет запись. Ctrl + V вставляет текст или сохраняет скриншот. Ctrl + F ищет в текущем разделе.' +
-      (window.chrome?.webview ? ' Ctrl + Alt + Пробел открывает поле ввода из других окон. Крестик и сворачивание прячут окно в трей. Правый клик по значку открывает меню автозапуска и выхода.' : '')],
+       (window.chrome?.webview ? ' Ctrl + Alt + Пробел открывает мини-окно. Ctrl + Alt + S сохраняет снимок области. Крестик и сворачивание прячут окно в трей. Правый клик по значку открывает меню автозапуска и выхода.' : '')],
+    ['Организация', 'Кнопка «•••» добавляет папку, теги и напоминание. Эти параметры можно изменить карандашом в карточке. Микрофон записывает голосовую заметку.'],
+    ['Инструменты', 'В боковом меню доступны поиск дубликатов, резервные копии, защита приложения и облако. Для распознавания текста откройте изображение. Для загрузки превью откройте HTTPS-ссылку.'],
     ['Тип записи', 'Ссылки и знакомые команды распознаются автоматически. Кнопка рядом с буфером обмена позволяет выбрать тип вручную. Команды можно копировать, они не запускаются.'],
     ['Вложения', 'При выборе файла он сразу сохраняется. Текст в поле станет подписью к каждому выбранному файлу.'],
     ['Разбор', '«Разобрать» показывает входящие по очереди. Нужное отправьте в архив, остальное пропустите или уберите в корзину. Булавка закрепляет запись. Фильтры по типу включают архив.'],
@@ -484,10 +509,12 @@ function search(open) {
   else { query.value = ''; query.blur(); render(); }
 }
 function back() {
+  if ($('#gate').open) return false;
   if (!popup.hidden) { popup.hidden = true; menuTarget.focus(); }
   else if (detail.open) detail.close();
   else if (document.body.classList.contains('open')) sidebar(false);
   else if ($('header').classList.contains('searching') || query.value) search(false);
+  else if (document.body.classList.contains('mini')) win('dismiss');
   else return false;
   return true;
 }
@@ -497,6 +524,7 @@ function quickCapture() {
   draft.focus();
 }
 function bind() {
+  initLibrary();
   draft.value = localStorage.draft || '';
   draft.oninput = resizeDraft;
   resizeDraft();
@@ -531,6 +559,9 @@ function bind() {
   $('#searchToggle').onclick = () => search(!$('header').classList.contains('searching'));
   query.oninput = render;
   detail.onclose = () => {
+    if (detail.open) return;
+    cleanupMedia();
+    detail.querySelectorAll('input[type=password]').forEach(input=>input.value='');
     detail.querySelectorAll('img').forEach(release);
     if (detail.contains(notice)) notice.hidden = true;
   };
@@ -546,13 +577,14 @@ function bind() {
   window.addEventListener('scroll', () => popup.hidden = true);
   window.addEventListener('resize', () => popup.hidden = true);
   document.onkeydown = event => {
+    if ($('#gate').open) return;
     if (event.key === 'Escape' && back()) return event.preventDefault();
     if (!prefs.keys || detail.open || event.isComposing || !(event.ctrlKey || event.metaKey)) return;
     if (event.code === 'KeyF') { event.preventDefault(); search(true); }
     if (event.key === 'Enter' && !$('#composer').hidden) { event.preventDefault(); saveText(); }
   };
   document.onpaste = event => {
-    if (detail.open || event.target === query || (!prefs.keys && event.target !== draft)) return;
+    if ($('#gate').open || detail.open || event.target === query || (!prefs.keys && event.target !== draft)) return;
     const data = event.clipboardData;
     if (data.files.length) {
       event.preventDefault();
@@ -571,7 +603,7 @@ function bind() {
   document.ondrop = event => {
     event.preventDefault();
     $('#drop').hidden = true;
-    if (detail.open) return;
+    if (detail.open || $('#gate').open) return;
     if (event.dataTransfer.files.length) return saveFiles(event.dataTransfer.files);
     const text = event.dataTransfer.getData('text/plain');
     if (text) { quickCapture(); insertText(text); }
@@ -588,6 +620,7 @@ async function start() {
     bind();
     render();
     ready = true;
+    initUpdates();
     initSync();
     window.chrome?.webview?.postMessage('ready');
     if (window.Pocket) Pocket.ready();
@@ -609,6 +642,7 @@ async function receiveAndroid({files, text, source}) {
       if (!response.ok) throw new Error('Вложение недоступно');
       const blob = await response.blob();
       const file = new File([blob], name, {type:blob.type});
+      if (source==='backup') return restorePrompt(file);
       items.push(fileItem(file, original?.trim() || text));
     }
     if (!items.length && text.trim()) items.push({entry:newEntry(detect(text.trim()), text.trim())});
@@ -619,7 +653,7 @@ async function receiveAndroid({files, text, source}) {
 }
 async function writeAndroid(id) {
   try {
-    const blob = await storage.file(id);
+    const blob = id === 'backup' ? backupBlob : await storage.file(id);
     for (let offset = 0; offset < blob.size; offset += 196608) {
       const chunk = new Uint8Array(await blob.slice(offset, offset + 196608).arrayBuffer());
       let raw = '';

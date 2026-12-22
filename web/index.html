@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' blob:; base-uri 'none'; form-action 'none'">
   <title>Разбери потом</title>
   <link rel="icon" href="pocket.svg">
   <link rel="stylesheet" href="app.css">
@@ -11,6 +11,9 @@
   <script defer src="icons.js"></script>
   <script defer src="storage.js"></script>
   <script defer src="sync.js"></script>
+  <script defer src="library.js"></script>
+  <script defer src="media.js"></script>
+  <script defer src="vault.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -18,13 +21,14 @@
   <aside>
     <div class="brand"><img src="pocket.svg" width="38" height="38" alt="">Разбери потом</div>
     <nav id="folders" aria-label="Разделы"></nav>
+    <button id="organize"><i data-icon="folder"></i>Папки и теги</button>
     <div class="caption">По типу</div>
     <nav id="kinds" aria-label="Типы записей"></nav>
     <div class="spacer"></div>
     <button id="sync" hidden><i data-icon="sync"></i>Синхронизация</button>
     <button id="settings"><i data-icon="settings"></i>Настройки</button>
     <button id="help"><i data-icon="help"></i>Как пользоваться</button>
-    <div class="local"><i data-icon="device"></i>Данные на устройстве</div>
+    <button id="tools"><i data-icon="layers"></i>Инструменты</button>
   </aside>
   <main>
     <div class="page">
@@ -32,16 +36,20 @@
         <button class="square mobile" id="hamburger" aria-label="Меню"><i data-icon="menu"></i></button>
         <h1>Входящие</h1><span id="count">0</span>
         <div class="spacer"></div>
+        <button id="lockNow" class="square" title="Заблокировать" hidden><i data-icon="lock"></i></button>
         <label id="searchBox"><i data-icon="search"></i><input id="query" type="search" autocomplete="off" placeholder="Поиск" aria-label="Поиск в разделе"><kbd>Ctrl F</kbd></label>
         <button class="square mobile" id="searchToggle" aria-label="Поиск"><i data-icon="search"></i></button>
       </header>
       <section id="composer" aria-label="Добавить во входящие">
+        <div id="miniHeader"><strong>Быстрая запись</strong><div class="spacer"></div><button id="expand">Открыть карман</button></div>
         <textarea id="draft" rows="2" placeholder="Запишите мысль, вставьте ссылку или команду…" aria-label="Новая запись"></textarea>
         <div class="actions">
           <input type="file" id="picker" multiple hidden>
           <button id="attach" title="Добавить файлы"><i data-icon="clip"></i><span>Файл</span></button>
           <button id="paste" title="Вставить из буфера обмена"><i data-icon="clipboard"></i><span>Вставить</span></button>
           <button id="mode" title="Выбрать тип записи" aria-label="Тип записи"></button>
+          <button id="voice" class="square" aria-label="Голосовая заметка" title="Голосовая заметка"><i data-icon="mic"></i></button>
+          <button id="extras" class="square" title="Папка, теги и напоминание" aria-label="Параметры записи"><i data-icon="more"></i></button>
           <div class="spacer"></div>
           <button class="primary" id="save" title="Сохранить (Ctrl + Enter)">Сохранить<i data-icon="enter"></i></button>
         </div>
@@ -65,6 +73,8 @@
   </main>
   <div id="drop" hidden><div><i data-icon="inbox"></i>Отпустите, чтобы сохранить</div></div>
   <dialog id="detail"></dialog>
+  <dialog id="gate" aria-label="Разблокировать"></dialog>
+  <datalist id="collections"></datalist>
   <div id="popup" hidden></div>
   <div id="notice" role="status" hidden></div>
 </body>

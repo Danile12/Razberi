@@ -75,9 +75,24 @@ function createStorage() {
   return {
     open,
     snapshot, compare, merge,
+    importItems: (items, local) => transaction(stores,'readwrite',(entries,files,deleted)=>{
+      for (const item of items) {
+        let {entry,blob}=item;
+        const live=entries.get(entry.id),dead=deleted.get(entry.id);
+        dead.onsuccess=()=>{
+          if(local) {
+            if(entry.deleted || live.result)return;
+            if(dead.result){entry={...entry,id:crypto.randomUUID()};stamp(entry);}
+          } else if(dead.result || compare(entry,live.result)<=0)return;
+          if(entry.deleted){entries.delete(entry.id);files.delete(entry.id);deleted.put(entry);}
+          else{entries.put(entry);if(blob)files.put(blob,entry.id);}
+        };
+      }
+    }),
     entries: () => transaction(['entries'], 'readonly', entries => entries.getAll()),
     get: id => transaction(['entries'], 'readonly', entries => entries.get(id)),
     file: id => transaction(['files'], 'readonly', files => files.get(id)),
+    model: (code, blob) => transaction(['files'], 'readwrite', files=>files.put(blob,'model:'+code)),
     add: items => transaction(['entries', 'files'], 'readwrite', (entries, files) => {
       for (const {entry, blob} of items) {
         stamp(entry);
