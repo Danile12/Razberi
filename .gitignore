@@ -1,0 +1,33 @@
+# Release files and local build output
+*.exe
+*.apk
+*.aab
+*.idsig
+*.dll
+*.pdb
+*.class
+*.dex
+.build/
+bin/
+obj/
+out/
+
+# Signing material, local credentials and device data
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.dpapi
+*.key
+.env
+.env.*
+phone.dat
+Profile/
+Runtime/
+hotkeys.off
+
+# Editor and OS files
+.vs/
+.idea/
+Thumbs.db
+.DS_Store
