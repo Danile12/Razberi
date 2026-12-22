@@ -1,7 +1,7 @@
 'use strict';
-const desktop = !!window.chrome?.webview;
+const desktop = !!desktopHost;
 let draftMeta = {}, groupFilter = null, duplicateIds = new Set(), reminderCache = '';
-function win(action) { window.chrome?.webview?.postMessage('desk:' + action); }
+function win(action) { desktopHost?.postMessage('desk:' + action); }
 function field(label, value = '', type = 'text', placeholder = '') {
   const box = el('label','field',label), input = el('input');
   input.type = type;
@@ -172,8 +172,13 @@ function initLibrary() {
   $('#tools').onclick = toolsMenu;
   $('#voice').onclick = recordVoice;
   $('#expand').onclick = ()=>win('expand');
-  if (desktop) chrome.webview.addEventListener('message',async ({data})=>{
+  if (desktop) desktopHost.addEventListener('message',async ({data})=>{
     if (typeof data!=='string') return;
+    if (data.startsWith('info:')) return toast(data.slice(5));
+    if (data.startsWith('startup:') && window.razberiLinux) {
+      desktopHost.startup=data==='startup:on';
+      $('#startup')?.setAttribute('aria-checked', desktopHost.startup);
+    }
     if (data.startsWith('net:')) return serviceReply(JSON.parse(data.slice(4)));
     if (data==='lock') return lockApp();
     if (data==='due' && !$('#gate').open) toast('Время напоминания. Откройте «Инструменты» → «Напоминания».');

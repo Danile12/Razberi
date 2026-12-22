@@ -121,7 +121,7 @@ function nativeSync(action, data = {}) {
     }, 35000);
     syncCalls.set(id, {resolve, reject, timer});
     if (isPhone) Pocket.sync(id, action, JSON.stringify(data));
-    else chrome.webview.postMessage(`sync:${id}:${action}`);
+    else desktopHost.postMessage(`sync:${id}:${action}`);
   });
 }
 function syncReply(id, json) {
@@ -153,7 +153,7 @@ async function desktopMessage({data}) {
   let result;
   try { result = await localPeer(JSON.parse(payload)); }
   catch { result = {error:'Не удалось обработать запись на ПК'}; }
-  chrome.webview.postMessage(`response:${id}:${JSON.stringify(result)}`);
+  desktopHost.postMessage(`response:${id}:${JSON.stringify(result)}`);
 }
 function syncStatus(message) {
   if (message !== undefined) syncMessage = message;
@@ -261,7 +261,7 @@ function showSync() {
         code.focus();
       });
     } else {
-      add('p', 'muted', 'Если появится запрос брандмауэра Windows, разрешите соединение только в частных сетях.');
+      add('p', 'muted', 'Разрешите входящие подключения к TCP-порту 41736 только в домашней сети.');
       action('Подключить телефон', async () => {
         syncState = await nativeSync('pair');
         syncMessage = '';
@@ -274,8 +274,8 @@ function showSync() {
   syncStatus();
 }
 function initSync() {
-  if (!isPhone && !window.chrome?.webview) return;
-  if (!isPhone) chrome.webview.addEventListener('message', desktopMessage);
+  if (!isPhone && !desktopHost) return;
+  if (!isPhone) desktopHost.addEventListener('message', desktopMessage);
   $('#sync').hidden = false;
   $('#sync').onclick = showSync;
   async function status() {

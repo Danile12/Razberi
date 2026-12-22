@@ -1,4 +1,5 @@
 'use strict';
+const desktopHost = window.razberiLinux || window.chrome?.webview;
 const prefs = {
   theme: localStorage.theme === 'dark' ? 'dark' : 'light',
   keys: localStorage.hotkeys !== 'off'
@@ -7,19 +8,19 @@ document.documentElement.dataset.theme = prefs.theme;
 if(localStorage.pin) document.documentElement.dataset.locked='true';
 function applyTheme() {
   document.documentElement.dataset.theme = prefs.theme;
-  window.chrome?.webview?.postMessage('theme:' + prefs.theme);
+  desktopHost?.postMessage('theme:' + prefs.theme);
   if (window.Pocket) Pocket.theme(prefs.theme === 'dark');
 }
 
 function applyKeys() {
   $('kbd').hidden = !prefs.keys;
   $('#save').title = prefs.keys ? 'Сохранить (Ctrl + Enter)' : 'Сохранить';
-  window.chrome?.webview?.postMessage('hotkeys:' + (prefs.keys ? 'on' : 'off'));
+  desktopHost?.postMessage('hotkeys:' + (prefs.keys ? 'on' : 'off'));
 }
 let updates = null, announced = '';
 function updateCommand(action) {
   if (window.Pocket) Pocket.update(action);
-  else window.chrome?.webview?.postMessage('update:' + action);
+  else desktopHost?.postMessage('update:' + action);
 }
 function initUpdates() {
   if (window.Pocket) {
@@ -28,8 +29,8 @@ function initUpdates() {
     check();
     setInterval(check, 3600000);
     document.addEventListener('visibilitychange', check);
-  } else if (window.chrome?.webview) {
-    chrome.webview.addEventListener('message', ({data}) => {
+  } else if (desktopHost) {
+    desktopHost.addEventListener('message', ({data}) => {
       if (typeof data === 'string' && data.startsWith('update:')) updateStatus(JSON.parse(data.slice(7)));
     });
   }
@@ -78,7 +79,7 @@ function reviewUpdate() {
     .replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/\*\*/g,'').trim();
   const info = el('p', 'muted');
   info.id = 'installInfo';
-  const install = button('download', 'Установить', () => {
+  const install = button('download', window.razberiLinux ? 'Открыть GitHub' : 'Установить', () => {
     if (syncing) { info.textContent = 'Дождитесь окончания синхронизации.'; return; }
     updateCommand('install');
   }, 'primary');
@@ -86,7 +87,8 @@ function reviewUpdate() {
   const bottom = el('div','bottom');
   bottom.append(button(null, 'Позже', () => detail.close(), 'soft'), el('div','spacer'), install);
   detail.append(el('p','release-notes', notes || 'Доступна новая версия приложения.'),
-    el('p','muted',window.Pocket ? 'После проверки APK Android запросит подтверждение установки.' :
+    el('p','muted',window.razberiLinux ? 'Скачайте новый пакет Linux на странице релиза и установите его поверх текущей версии.' :
+      window.Pocket ? 'После проверки APK Android запросит подтверждение установки.' :
       'После проверки подписи приложение перезапустится. Ваши записи и настройки сохранятся.'),
     info, bottom);
 }
@@ -122,8 +124,17 @@ function settings() {
   renderUpdates(block);
   bottom.append(el('div','spacer'), button('check', 'Готово', () => detail.close(), 'primary'));
   detail.append(el('h3','','Тема оформления'), themes, toggle,
-    el('p','muted', (window.chrome?.webview ? 'Ctrl + Alt + Пробел — быстрый ввод. ' : '') +
+    el('p','muted', (window.razberiLinux ? 'В X11: Ctrl + Alt + Пробел — быстрый ввод, Ctrl + Alt + S — снимок. В Wayland назначьте razberi --quick и razberi --capture в настройках системы. ' :
+      desktopHost ? 'Ctrl + Alt + Пробел — быстрый ввод. ' : '') +
       'Ctrl + Enter — сохранить, Ctrl + F — поиск. Копирование и вставка в поле ввода работают всегда.'),
     navButton('settings','Цвет, карточки и шрифт',appearance),
     navButton('lock','Защита приложения',securityPanel),block, bottom);
+  if (window.razberiLinux) {
+    const startup=button(null,'Запускать при входе в Linux',()=>win('startup'),'key-toggle');
+    startup.id='startup';
+    startup.setAttribute('role','switch');
+    startup.setAttribute('aria-checked',window.razberiLinux.startup);
+    startup.append(el('span','toggle-track'));
+    block.before(startup);
+  }
 }
