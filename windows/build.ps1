@@ -1,4 +1,4 @@
-param([switch]$Check,[switch]$Stage)
+param([switch]$Check,[switch]$Stage,[switch]$Online,[switch]$CheckUpdate)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $cache="$env:TEMP\opencode"
@@ -35,20 +35,39 @@ $g.Dispose()
 $bmp.Dispose()
 $flags=@('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001',"/win32icon:$build\app.ico","/win32manifest:$PSScriptRoot\app.manifest")
 $flags+='/r:System.Security.dll','/r:System.Web.Extensions.dll'
+$flags+="/resource:$PSScriptRoot\update-public.xml,update-public.xml"
 foreach($name in 'Microsoft.Web.WebView2.Core','Microsoft.Web.WebView2.WinForms'){
   $dll="$build\lib\net462\$name.dll"
   $flags+="/r:$dll","/resource:$dll,$name"
 }
 foreach($asset in Get-ChildItem "$root\web" -File){$flags+="/resource:$($asset.FullName),$($asset.Name)"}
+& "$root\vendor.ps1"
+foreach($asset in Get-ChildItem "$cache\Razberi-Vendor-Desktop\dist" -File){
+  $dest="$build\$($asset.Name).gz"
+  $gz=[IO.Compression.GZipStream]::new([IO.File]::Create($dest),[IO.Compression.CompressionMode]::Compress)
+  $inputFile=$asset.OpenRead()
+  try{$inputFile.CopyTo($gz)}finally{$gz.Dispose();$inputFile.Dispose()}
+  $flags+="/resource:$dest,$($asset.Name).gz"
+}
 $flags+="/resource:$build\build\native\x64\WebView2Loader.dll,loader","/resource:$build\LICENSE.txt,LICENSE.txt","/resource:$build\NOTICE.txt,NOTICE.txt"
-if($Check){
+if($CheckUpdate){
+  $test=New-Item "$build\Upgrade-$([Guid]::NewGuid().ToString('N'))" -ItemType Directory
+  $flags+='/define:CHECK_UPDATE','/main:UpgradeCheck',"/out:$test\Running.exe"
+}elseif($Check){
   $flags+='/define:CHECK',"/out:$build\Test.exe","/resource:$PSScriptRoot\test.js,test.js"
 }elseif($Stage){$flags+="/out:$build\Razberi.exe"}
 else{$flags+="/out:$root\Razberi.exe"}
 & $csc @flags "$PSScriptRoot\*.cs"
 if($LASTEXITCODE){throw 'Compilation failed'}
+if($CheckUpdate){
+  $binary=if($Stage){"$build\Razberi.exe"}else{"$root\Razberi.exe"}
+  $process=Start-Process "$test\Running.exe" -ArgumentList "`"$binary`"" -PassThru -Wait
+  Get-Content "$test\result.txt" -Encoding UTF8
+  if($process.ExitCode){throw 'Updater check failed'}
+}
 if($Check){
   $env:RAZBERI_TEST=[Guid]::NewGuid().ToString('N')
+  $env:RAZBERI_ONLINE=if($Online){'yes'}else{'no'}
   $jdk="$env:TEMP\opencode\SonaAndroid\jdk-17.0.21.1+2\bin"
   $env:RAZBERI_JAVA="$jdk\java.exe"
   if(!(Test-Path $env:RAZBERI_JAVA)){throw 'Build Android first to install the test JDK'}
@@ -59,7 +78,7 @@ if($Check){
   foreach($phase in 'first','background','restart','exit'){
     $env:RAZBERI_PHASE=$phase
     $process=Start-Process "$build\Test.exe" -ArgumentList '--tray' -PassThru
-    if(!$process.WaitForExit(45000)){$process.Kill();throw 'Test timed out'}
+    if(!$process.WaitForExit(150000)){$process.Kill();throw 'Test timed out'}
     $result=Get-Content "$profile\result.txt" -Encoding UTF8
     Write-Output $result
     if($result -ne "$phase OK"){throw 'Test failed'}

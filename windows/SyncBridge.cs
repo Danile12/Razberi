@@ -26,6 +26,10 @@ internal sealed partial class PocketWindow {
         return result.Task.Result;
     }
     bool DesktopCommand(string message) {
+        if (message.StartsWith("update:", StringComparison.Ordinal)) {
+            UpdateAction(message.Substring(7));
+            return true;
+        }
         if (message == "theme:dark" || message == "theme:light") {
             int dark = message == "theme:dark" ? 1 : 0;
             DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));

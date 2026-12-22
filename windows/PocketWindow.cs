@@ -28,6 +28,8 @@ internal sealed partial class PocketWindow : Form {
         Shown += Initialize;
     }
     protected override void WndProc(ref Message m) {
+        if(m.Msg==0x031D) { ClipboardChanged();return; }
+        if(m.Msg==0x0312 && m.WParam.ToInt32()==2) {TakeShot();return;}
         if (m.Msg == 0x0312 && m.WParam.ToInt32() == 1) {
             OpenWindow(true);
             return;
@@ -35,6 +37,9 @@ internal sealed partial class PocketWindow : Form {
         base.WndProc(ref m);
     }
     async void Initialize(object sender, EventArgs args) {
+        if(initialized)return;
+        initialized=true;
+        IntPtr child=view.Handle;
         Shown -= Initialize;
         try {
             var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Home, "Profile"));
@@ -44,16 +49,22 @@ internal sealed partial class PocketWindow : Form {
             var core = view.CoreWebView2;
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+            core.Settings.AreDevToolsEnabled = false;
             core.Settings.IsPasswordAutosaveEnabled = false;
             core.Settings.IsGeneralAutofillEnabled = false;
             core.Settings.IsBuiltInErrorPageEnabled = false;
-            core.AddWebResourceRequestedFilter(Root + "*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter(Root + "*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
             core.WebResourceRequested += (s, e) => {
                 string path = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/');
                 string mime;
+                bool compressed = false;
                 switch (path) {
                     case "index.html": mime = "text/html; charset=utf-8"; break;
                     case "app.css": mime = "text/css"; break;
+                    case "library.js": case "vault.js": case "media.js": mime = "text/javascript"; break;
+                    case "qrcode.js": case "jsQR.js": case "worker.min.js": case "tesseract.min.js":
+                    case "core.js": mime = "text/javascript"; compressed = true; break;
+                    case "Apache-2.txt": mime = "text/plain"; compressed = true; break;
                     case "app.js": case "storage.js": case "icons.js": case "sync.js": case "settings.js": mime = "text/javascript"; break;
                     case "onest.ttf": mime = "font/ttf"; break;
                     case "empty.svg": case "pocket.svg": mime = "image/svg+xml"; break;
@@ -61,7 +72,15 @@ internal sealed partial class PocketWindow : Form {
                         e.Response = env.CreateWebResourceResponse(null, 404, "Not Found", "");
                         return;
                 }
-                e.Response = env.CreateWebResourceResponse(new MemoryStream(Program.Bytes(path)), 200, "OK",
+                var content = new MemoryStream(Program.Bytes(path + (compressed ? ".gz" : "")));
+                if (compressed) {
+                    using (var gz = new System.IO.Compression.GZipStream(content, System.IO.Compression.CompressionMode.Decompress)) {
+                        content = new MemoryStream();
+                        gz.CopyTo(content);
+                        content.Position = 0;
+                    }
+                }
+                e.Response = env.CreateWebResourceResponse(content, 200, "OK",
                     "Content-Type: " + mime + "\r\nCache-Control: no-store");
             };
             core.NavigationStarting += (s, e) => {
@@ -71,9 +90,11 @@ internal sealed partial class PocketWindow : Form {
             core.WebMessageReceived += (s, e) => {
                 if (e.Source != Root + "index.html") return;
                 var message = e.TryGetWebMessageAsString();
-                if (DesktopCommand(message)) return;
+                if (ToolsCommand(message) || DesktopCommand(message)) return;
                 if (message == "ready") {
                     pageReady = true;
+                    SendShot();
+                    UpdateStatus();
                     sync.Resume();
 #if CHECK
                     if (Environment.GetEnvironmentVariable("RAZBERI_PHASE") != "background") CheckRestore();
@@ -118,7 +139,7 @@ internal sealed partial class PocketWindow : Form {
                     core.PostWebMessageAsString("java:" + status);
                     return;
                 }
-                if (result == "ready" || result.StartsWith("sync:") || result.StartsWith("response:") ||
+                if (result == "ready" || result.StartsWith("desk:") || result.StartsWith("update:") || result.StartsWith("sync:") || result.StartsWith("response:") ||
                     result.StartsWith("hotkeys:") || result.StartsWith("theme:")) return;
                 if (result == "phone") {
                     ClientSize = new Size(375, 750);
@@ -135,7 +156,8 @@ internal sealed partial class PocketWindow : Form {
             };
             core.NavigationCompleted += async (s, e) => {
                 if (Environment.GetEnvironmentVariable("RAZBERI_PHASE") == "background") return;
-                await core.ExecuteScriptAsync(Encoding.UTF8.GetString(Program.Bytes("test.js")));
+                await core.ExecuteScriptAsync("window.testOnline="+(Environment.GetEnvironmentVariable("RAZBERI_ONLINE")=="yes"?"true":"false")+";"+
+                    Encoding.UTF8.GetString(Program.Bytes("test.js")));
             };
 #endif
             core.Navigate(Root + "index.html");

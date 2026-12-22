@@ -48,7 +48,10 @@ internal sealed partial class PocketWindow {
 #if !CHECK
         if (enabled && !hotkey) hotkey = RegisterHotKey(Handle, 1, 0x4003, 0x20);
         if (!enabled && hotkey) { UnregisterHotKey(Handle, 1); hotkey = false; }
-        Text = "Разбери потом" + (enabled && !hotkey ? "  ·  Ctrl + Alt + Пробел занято" : "");
+        if (enabled && !screenKey) screenKey=RegisterHotKey(Handle,2,0x4003,0x53);
+        if (!enabled && screenKey) {UnregisterHotKey(Handle,2);screenKey=false;}
+        Text = "Разбери потом" + (enabled && !hotkey ? "  ·  Ctrl + Alt + Пробел занято" : "")
+            + (enabled && !screenKey ? "  ·  Ctrl + Alt + S занято" : "");
 #endif
         if (save && File.Exists(HotkeysOff) == enabled) {
             try {
@@ -78,7 +81,9 @@ internal sealed partial class PocketWindow {
             if (e.Button == MouseButtons.Left) OpenWindow(false);
         };
         trayIcon.Visible = true;
-        if (sync.Configured) BeginInvoke(new Action(() => {
+        SetupTools();
+        StartUpdates();
+        if (sync.Configured || File.Exists(clipFlag)) BeginInvoke(new Action(() => {
             if (!IsDisposed && !pageReady && !Visible) {
                 IntPtr child = view.Handle;
                 Initialize(this, EventArgs.Empty);
@@ -93,6 +98,7 @@ internal sealed partial class PocketWindow {
     }
     public void OpenWindow(bool capture) {
         if (quitting || IsDisposed) return;
+        if (!capture) ExpandWindow();
         if (capture) captureRequested = true;
         restoring = true;
         try {
@@ -108,6 +114,9 @@ internal sealed partial class PocketWindow {
         if (!captureRequested || !pageReady) return;
         captureRequested = false;
         view.Focus();
+#if !CHECK
+        MiniWindow();
+#endif
         view.CoreWebView2.ExecuteScriptAsync("quickCapture()");
     }
     protected override void OnResize(EventArgs e) {
@@ -134,7 +143,7 @@ internal sealed partial class PocketWindow {
                 throw new Exception("Tray startup failed");
             string phase = Environment.GetEnvironmentVariable("RAZBERI_PHASE");
             if (phase == "exit") {
-                trayMenu.Items[5].PerformClick();
+                trayMenu.Items[trayMenu.Items.Count-1].PerformClick();
                 if (!quitting || !IsDisposed) throw new Exception("Exit from tray failed");
                 File.WriteAllText(Path.Combine(Program.Home, "result.txt"), "exit OK");
                 return;

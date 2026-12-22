@@ -1,8 +1,8 @@
 (async () => {
   const send = message => chrome.webview.postMessage(message);
   const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-  const wait = async (condition, label) => {
-    const until = Date.now() + 5000;
+  const wait = async (condition, label, timeout=5000) => {
+    const until = Date.now() + timeout;
     while (!condition()) {
       if (Date.now() > until) throw new Error(label);
       await frame();
@@ -59,6 +59,12 @@
       return;
     }
     await shot('empty');
+    win('mini');
+    await wait(()=>document.body.classList.contains('mini') && innerHeight<300,'mini window');
+    assert(document.activeElement===draft && $('#save').getBoundingClientRect().bottom<=innerHeight,'mini save visible');
+    await shot('mini');
+    $('#expand').click();
+    await wait(()=>!document.body.classList.contains('mini') && innerHeight>300,'expand window');
     for (const text of ['Встреча в среду', 'https://developer.mozilla.org/ru/', 'git status', 'Лишняя запись']) {
       draft.value = text;
       resizeDraft();
@@ -107,10 +113,87 @@
     $('.theme-options [data-theme=dark]').click();
     $('.key-toggle').click();
     await shot('settings');
+    $('#updatePanel [role=switch]').click();
+    await wait(()=>!updates.auto,'disable update checks');
+    if(testOnline) {
+      $('#updatePanel .update-row .soft').click();
+      await wait(()=>!updates.busy && updates.message, 'live GitHub check',30000);
+      assert(updates.message.includes('последняя'),updates.message);
+    }
     $('#detail .primary').click();
     const disabled = new KeyboardEvent('keydown', {code:'KeyF', ctrlKey:true, bubbles:true});
     document.dispatchEvent(disabled);
     assert(document.activeElement !== query && $('kbd').hidden, 'hotkeys disabled');
+    $('#extras').click();
+    const inputs=document.querySelectorAll('#detail .group-fields input');
+    inputs[0].value='Книги';
+    inputs[1].value='Тест, #Чтение';
+    $('#detail .pills button').click();
+    $('#detail .primary').click();
+    assert(draftMeta.due>Date.now() && draftMeta.tags[1]==='Чтение','reminder and tags');
+    const sample={...newEntry('note','Сохранить'),...draftMeta};
+    await save([{entry:sample}],draft.value);
+    organize();
+    $('#detail .pills button').click();
+    assert(visible.length===1 && visible[0].id===sample.id,'folder filter');
+    const duplicate={...newEntry('note',sample.text)};
+    await save([{entry:duplicate}]);
+    await duplicates();
+    assert(visible.length===2,'duplicates');
+    const pass='example password';
+    const backup=await sealLibrary(pass,false);
+    const restored=await openLibrary(backup,pass);
+    assert(restored.length===7 && await restored.find(x=>x.entry.name==='План.txt').blob.text()==='test data','encrypted backup');
+    let bad=false;
+    try {await openLibrary(backup,'wrong password');}catch{bad=true;}
+    assert(bad,'bad password accepted');
+    await storage.remove(sample.id);
+    await importRecords(restored,true);
+    assert(entries.length===7 && !entries.some(e=>e.id===sample.id),'recovery from deletion');
+    let object, uploads=0;
+    const dav=async options=>{
+      if(options.body) {
+        assert(options.etag==='*','initial overwrite');
+        object=options.body; uploads++;return {status:201};
+      }
+      return object ? {status:200,etag:'"a"',body:object} : {status:404};
+    };
+    const config={password:pass,url:'https://example.org/Razberi.rzb'};
+    await cloudExchange(config,dav);
+    await cloudExchange(config,dav);
+    assert(uploads===1,'cloud idempotence');
+    for (const e of entries.filter(e=>e.text===sample.text)) await storage.remove(e.id);
+    let conflict=false;
+    try {await cloudExchange(config,async options=>options.body?{status:412}:dav(options));}
+    catch(e){conflict=e.message.includes('изменился');}
+    assert(conflict,'WebDAV conflict');
+    entries=await storage.entries();navigate('inbox');
+    const salt=randomBytes(16);
+    localStorage.pin=JSON.stringify({salt:base64(salt),hash:await derive('3456',salt,'pin')});
+    lockApp();
+    assert($('#gate').open,'lock');
+    $('#gate input').value='3456';
+    $('#gate button').click();
+    await wait(()=>!$('#gate').open,'unlock');
+    delete localStorage.pin;
+    if(testOnline) {
+      const source=el('canvas');
+      source.width=900;source.height=180;
+      const c=source.getContext('2d');
+      c.fillStyle='white';c.fillRect(0,0,900,180);c.fillStyle='black';c.font='64px Arial';
+      c.fillText('Привет 12345',60,110);
+      const testImage=fileItem(new File([await new Promise(r=>source.toBlob(r))],'ocr.png',{type:'image/png'}),'');
+      await save([testImage]);
+      ocr(testImage.entry);
+      $('#detail .primary').click();
+      await wait(()=>entries.find(e=>e.id===testImage.entry.id)?.ocr || $('#detail p')?.textContent.startsWith('Ошибка OCR'), 'OCR timeout',80000);
+      assert(entries.find(e=>e.id===testImage.entry.id)?.ocr?.includes('Привет 12345'),'OCR: '+$('#detail p')?.textContent);
+      await shot('ocr');
+      detail.close();
+      await storage.remove(testImage.entry.id);
+      entries=await storage.entries();
+      render();
+    }
     const phone = createStorage();
     const legacy = newEntry('note', 'До обновления');
     await new Promise((resolve, reject) => {
@@ -127,9 +210,12 @@
     const mobile = syncPeer(phone, () => {});
     const large = new File(['12345678'.repeat(65000)], 'Обмен.txt');
     const item = fileItem(large, 'Подпись');
+    Object.assign(item.entry,{collection:'Работа',tags:['Тест'],due:Date.now()+3600000});
     await phone.add([item]);
     await exchange(mobile, localPeer);
     assert(await (await storage.file(item.entry.id)).text() === await large.text(), 'multi-chunk upload');
+    const copied=await storage.get(item.entry.id);
+    assert(copied.tags[0]==='Тест' && copied.due===item.entry.due && copied.collection==='Работа','metadata sync');
     assert((await phone.entries()).length === 7, 'merge');
     assert(await exchange(mobile, localPeer) === 0, 'idempotence');
     const stale = await phone.get(legacy.id);
@@ -157,6 +243,11 @@
     assert(pair.code && pair.fingerprint, 'pair details');
     syncState = pair;
     showSync();
+    await wait(()=>$('.pair-qr'),'QR render');
+    await scriptFile('jsQR.js');
+    const code=$('.pair-qr'),w=code.width;
+    const decoded=jsQR(code.getContext('2d').getImageData(0,0,w,w).data,w,w);
+    assert(JSON.parse(decoded.data).code===pair.code,'QR decode');
     await shot('pair');
     let response;
     chrome.webview.addEventListener('message', e => {
