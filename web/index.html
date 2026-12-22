@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Разбери потом</title>
+  <link rel="icon" href="pocket.svg">
+  <link rel="stylesheet" href="app.css">
+  <script src="settings.js"></script>
+  <script defer src="icons.js"></script>
+  <script defer src="storage.js"></script>
+  <script defer src="sync.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <button id="veil" aria-label="Закрыть панель" hidden></button>
+  <aside>
+    <div class="brand"><img src="pocket.svg" width="38" height="38" alt="">Разбери потом</div>
+    <nav id="folders" aria-label="Разделы"></nav>
+    <div class="caption">По типу</div>
+    <nav id="kinds" aria-label="Типы записей"></nav>
+    <div class="spacer"></div>
+    <button id="sync" hidden><i data-icon="sync"></i>Синхронизация</button>
+    <button id="settings"><i data-icon="settings"></i>Настройки</button>
+    <button id="help"><i data-icon="help"></i>Как пользоваться</button>
+    <div class="local"><i data-icon="device"></i>Данные на устройстве</div>
+  </aside>
+  <main>
+    <div class="page">
+      <header>
+        <button class="square mobile" id="hamburger" aria-label="Меню"><i data-icon="menu"></i></button>
+        <h1>Входящие</h1><span id="count">0</span>
+        <div class="spacer"></div>
+        <label id="searchBox"><i data-icon="search"></i><input id="query" type="search" autocomplete="off" placeholder="Поиск" aria-label="Поиск в разделе"><kbd>Ctrl F</kbd></label>
+        <button class="square mobile" id="searchToggle" aria-label="Поиск"><i data-icon="search"></i></button>
+      </header>
+      <section id="composer" aria-label="Добавить во входящие">
+        <textarea id="draft" rows="2" placeholder="Запишите мысль, вставьте ссылку или команду…" aria-label="Новая запись"></textarea>
+        <div class="actions">
+          <input type="file" id="picker" multiple hidden>
+          <button id="attach" title="Добавить файлы"><i data-icon="clip"></i><span>Файл</span></button>
+          <button id="paste" title="Вставить из буфера обмена"><i data-icon="clipboard"></i><span>Вставить</span></button>
+          <button id="mode" title="Выбрать тип записи" aria-label="Тип записи"></button>
+          <div class="spacer"></div>
+          <button class="primary" id="save" title="Сохранить (Ctrl + Enter)">Сохранить<i data-icon="enter"></i></button>
+        </div>
+      </section>
+      <div class="toolbar">
+        <button id="sort"><i data-icon="sort"></i><span>Сначала новые</span><i data-icon="down"></i></button>
+        <div class="spacer"></div>
+        <button id="review" hidden><i data-icon="layers"></i>Разобрать</button>
+        <div class="switch">
+          <button class="square" title="Плитка" aria-label="Плитка" id="grid"><i data-icon="grid"></i></button>
+          <button class="square" title="Список" aria-label="Список" id="list"><i data-icon="list"></i></button>
+        </div>
+      </div>
+      <section id="feed" aria-label="Записи"></section>
+      <section id="empty" hidden>
+        <img src="empty.svg" width="300" height="206" alt="">
+        <h2></h2>
+        <p></p>
+      </section>
+    </div>
+  </main>
+  <div id="drop" hidden><div><i data-icon="inbox"></i>Отпустите, чтобы сохранить</div></div>
+  <dialog id="detail"></dialog>
+  <div id="popup" hidden></div>
+  <div id="notice" role="status" hidden></div>
+</body>
+</html>
