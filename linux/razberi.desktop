@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Разбери потом
+Comment=Заметки, ссылки, снимки и файлы
+Exec=razberi
+Icon=razberi
+Terminal=false
+Categories=Office;Utility;
+StartupWMClass=razberi
+Actions=Quick;Capture;
+
+[Desktop Action Quick]
+Name=Быстрая запись
+Exec=razberi --quick
+
+[Desktop Action Capture]
+Name=Снимок области
+Exec=razberi --capture
