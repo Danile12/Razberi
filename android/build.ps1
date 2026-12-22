@@ -29,13 +29,16 @@ function Run {
 if(Test-Path $build){Remove-Item -Recurse -Force -LiteralPath $build}
 New-Item "$build\assets","$build\classes" -ItemType Directory -Force | Out-Null
 Copy-Item "$root\web\*" "$build\assets"
+& "$root\vendor.ps1" -Platform Android
+Copy-Item "$cache\Razberi-Vendor-Android\dist\*" "$build\assets"
 Copy-Item "$PSScriptRoot\res" $build -Recurse
-Copy-Item "$PSScriptRoot\AndroidManifest.xml","$PSScriptRoot\MainActivity.java","$PSScriptRoot\LanClient.java" $build
+Copy-Item "$PSScriptRoot\AndroidManifest.xml","$PSScriptRoot\*.java" $build
 Push-Location $build
 try{
     Run "$tools\aapt2.exe" compile --dir res -o resources.zip
-    Run "$tools\aapt2.exe" link -I $androidJar -o base.apk --manifest AndroidManifest.xml -A assets resources.zip
-    Run "$jdk\javac.exe" -encoding UTF-8 -source 8 -target 8 -bootclasspath "$androidJar;$tools\core-lambda-stubs.jar" -d classes MainActivity.java LanClient.java
+    Run "$tools\aapt2.exe" link -I $androidJar -o base.apk --manifest AndroidManifest.xml --java src -A assets resources.zip
+    $sources=@(Get-ChildItem -Recurse -Filter '*.java' | ForEach-Object {$_.FullName})
+    Run "$jdk\javac.exe" -encoding UTF-8 -source 8 -target 8 -bootclasspath "$androidJar;$tools\core-lambda-stubs.jar" -d classes @sources
     Run "$jdk\jar.exe" cf compiled.jar -C classes .
     Run "$jdk\java.exe" -cp "$tools\lib\d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib $androidJar --output . compiled.jar
     Run "$jdk\jar.exe" uf base.apk classes.dex

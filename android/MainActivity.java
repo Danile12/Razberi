@@ -17,12 +17,19 @@ import java.util.concurrent.*;
 
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
-    private static final int PICK = 1, EXPORT = 2;
+    private static final int PICK = 1, EXPORT = 2, BACKUP = 3, MEDIA = 4;
+    private PermissionRequest pendingMedia;
+    private boolean secure;
+    private String pendingAction;
+    private final ExecutorService https = Executors.newSingleThreadExecutor();
     private static final Map<String,String> ASSETS = new HashMap<>();
     static {
         ASSETS.put("index.html","text/html");
         ASSETS.put("app.css","text/css");
         ASSETS.put("onest.ttf","font/ttf");
+        ASSETS.put("Apache-2.txt","text/plain");
+        for (String name : new String[]{"library.js","vault.js","media.js","qrcode.js","jsQR.js","worker.min.js","tesseract.min.js","core.js"})
+            ASSETS.put(name,"text/javascript");
         for (String name : new String[]{"app.js","icons.js","storage.js","sync.js","settings.js"}) ASSETS.put(name,"text/javascript");
         for (String name : new String[]{"pocket.svg","empty.svg"}) ASSETS.put(name,"image/svg+xml");
     }
@@ -32,12 +39,14 @@ public final class MainActivity extends Activity {
     private final LanClient client = new LanClient();
     private final List<Intent> pending = new ArrayList<>();
     private WebView web;
+    private Updates updates;
     private boolean loaded;
     private String exportId;
     private volatile OutputStream output;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        updates = new Updates(this);
         web = new WebView(this);
         web.setBackgroundColor(0xfffbfaf7);
         if (Build.VERSION.SDK_INT >= 35) {
@@ -89,6 +98,21 @@ public final class MainActivity extends Activity {
                 return true;
             }
         });
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public void onPermissionRequest(PermissionRequest request){
+                String[] resources=request.getResources();
+                if(!HOST.equals(request.getOrigin().getHost()) || resources.length!=1 || pendingMedia!=null){request.deny();return;}
+                String permission;
+                if(PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0]))permission=android.Manifest.permission.RECORD_AUDIO;
+                else if(PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0]))permission=android.Manifest.permission.CAMERA;
+                else {request.deny();return;}
+                if(checkSelfPermission(permission)==android.content.pm.PackageManager.PERMISSION_GRANTED)request.grant(resources);
+                else {pendingMedia=request;requestPermissions(new String[]{permission},MEDIA);}
+            }
+            @Override public void onPermissionRequestCanceled(PermissionRequest request){
+                if(pendingMedia==request)pendingMedia=null;
+            }
+        });
         web.addJavascriptInterface(new Bridge(), "Pocket");
         if (state == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0)
             enqueue(getIntent());
@@ -98,7 +122,7 @@ public final class MainActivity extends Activity {
     private void message(String text) {
         runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show());
     }
-    private void script(String js) {
+    void script(String js) {
         runOnUiThread(() -> {
             if (!isDestroyed() && !isFinishing()) web.evaluateJavascript(js, null);
         });
@@ -109,6 +133,11 @@ public final class MainActivity extends Activity {
     }
     private void enqueue(Intent intent) {
         String action = intent.getAction();
+        if("app.razberi.NEW".equals(action)||"app.razberi.REMIND".equals(action)){
+            pendingAction=action;
+            if(loaded)openAction();
+            return;
+        }
         if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
         if (loaded) receive(intent, "share");
         else pending.add(intent);
@@ -139,7 +168,7 @@ public final class MainActivity extends Activity {
                     if (item.getUri() != null) uris.add(item.getUri());
                     if (text.isEmpty() && item.getText() != null) text = item.getText().toString();
                 }
-                if ("pick".equals(source) && intent.getData() != null) uris.add(intent.getData());
+                if (!"share".equals(source) && intent.getData() != null) uris.add(intent.getData());
                 JSONArray files = new JSONArray();
                 for (Uri uri : uris) {
                     if (uri == null) continue;
@@ -165,6 +194,7 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request, result, data);
         if (result != RESULT_OK || data == null) return;
         if (request == PICK) receive(data, "pick");
+        else if(request==BACKUP)receive(data,"backup");
         else if (request == EXPORT && exportId != null && data.getData() != null) {
             final String id = exportId;
             final Uri dest = data.getData();
@@ -223,6 +253,34 @@ public final class MainActivity extends Activity {
         return new JSONObject().put("paired", prefs.contains("token")).put("host", prefs.getString("host","")).toString();
     }
     private final class Bridge {
+        @JavascriptInterface public void request(String json){
+            https.execute(()->script("serviceReply("+Remote.run(json)+")"));
+        }
+        @JavascriptInterface public void alarms(String json){
+            runOnUiThread(()->Reminders.schedule(MainActivity.this,json));
+        }
+        @JavascriptInterface public void notifications(){
+            if(Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
+                runOnUiThread(()->requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},7));
+        }
+        @JavascriptInterface public void pickBackup(){
+            runOnUiThread(()->choose(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                .addCategory(Intent.CATEGORY_OPENABLE),BACKUP));
+        }
+        @JavascriptInterface public void secure(boolean enabled) {
+            runOnUiThread(()->{
+                secure=enabled;
+                if(enabled)getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+                else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+            });
+        }
+        @JavascriptInterface public boolean supportsBio(){return Build.VERSION.SDK_INT>=28;}
+        @JavascriptInterface public void biometric(){
+            if(Build.VERSION.SDK_INT>=28)runOnUiThread(()->authenticate());
+        }
+        @JavascriptInterface public void update(String command) {
+            runOnUiThread(() -> { if (!isDestroyed()) updates.command(command); });
+        }
         @JavascriptInterface public void theme(boolean dark) {
             runOnUiThread(() -> {
                 int color = dark ? 0xff191a1d : 0xfffbfaf7;
@@ -252,6 +310,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void ready() {
             runOnUiThread(() -> {
                 loaded = true;
+                openAction();
                 for (Intent intent : pending) receive(intent, "share");
                 pending.clear();
             });
@@ -293,6 +352,38 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public boolean finishExport() { return closeOutput(); }
     }
+    private void openAction(){
+        if("app.razberi.NEW".equals(pendingAction)){
+            web.requestFocus();
+            script("quickCapture()");
+            web.postDelayed(()->getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(web,0),200);
+        }else if("app.razberi.REMIND".equals(pendingAction))script("filterGroup('alarm','','Напоминания')");
+        pendingAction=null;
+    }
+    @android.annotation.TargetApi(28)
+    private void authenticate(){
+        new android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Открыть Разбери потом")
+            .setNegativeButton("PIN-код",getMainExecutor(),(dialog,which)->{}).build()
+            .authenticate(new CancellationSignal(),getMainExecutor(),new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
+                @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult result){
+                    script("biometricResult(true)");
+                }
+                @Override public void onAuthenticationError(int code,CharSequence error){message(error.toString());}
+            });
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants) {
+        super.onRequestPermissionsResult(code,permissions,grants);
+        if(code==MEDIA && pendingMedia!=null){
+            if(grants.length>0 && grants[0]==0)pendingMedia.grant(pendingMedia.getResources());
+            else pendingMedia.deny();
+            pendingMedia=null;
+        }
+        if(code==7 && (grants.length==0 || grants[0]!=0))message("Разрешите уведомления для напоминаний");
+    }
+    @Override protected void onStop(){
+        if(loaded && secure)script("lockApp()");
+        super.onStop();
+    }
     private boolean closeOutput() {
         try {
             if (output != null) output.close();
@@ -307,6 +398,8 @@ public final class MainActivity extends Activity {
         });
     }
     @Override public void onDestroy() {
+        updates.close();
+        https.shutdownNow();
         network.shutdownNow();
         client.close();
         worker.shutdownNow();
