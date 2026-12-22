@@ -29,7 +29,7 @@ jobs:
       - name: Install on Ubuntu
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ./dist/Razberi-linux.deb xvfb xauth desktop-file-utils python3-xlib
+          sudo apt-get install -y --no-install-recommends ./dist/Razberi-linux.deb xvfb xauth xdotool desktop-file-utils python3-xlib
           desktop-file-validate /usr/share/applications/razberi.desktop
           test -x /usr/bin/razberi
       - name: Check Qt WebEngine, persistence, backups and Android TLS sync
@@ -37,3 +37,27 @@ jobs:
           export CLASSES="$RUNNER_TEMP/classes"
           xvfb-run -a /usr/bin/python3 linux/test.py /usr/share/razberi
           xvfb-run -a /usr/bin/python3 linux/test.py "$RUNNER_TEMP/Razberi"
+      - name: Launch from desktop entry and switch to quick capture in the same process
+        run: |
+          xvfb-run -a timeout 60s bash -euo pipefail <<'TEST'
+          export XDG_DATA_HOME="$(mktemp -d)"
+          mkdir -p "$XDG_DATA_HOME/razberi"
+          echo '{"auto":false}' > "$XDG_DATA_HOME/razberi/settings.json"
+          gio launch /usr/share/applications/razberi.desktop
+          window=$(xdotool search --sync --onlyvisible --name '^Разбери потом$' | head -1)
+          pid=$(xdotool getwindowpid "$window")
+          echo "Desktop launch: pid=$pid"
+          razberi --quick
+          for attempt in {1..100}; do
+              for window in $(xdotool search --onlyvisible --all --pid "$pid" --name '^Разбери потом$'); do
+                  if xdotool getwindowgeometry --shell "$window" | grep -q '^WIDTH=560$'; then
+                      echo 'Quick capture OK'
+                      xdotool windowfocus "$window" key Ctrl+q
+                      exit 0
+                  fi
+              done
+              sleep 0.2
+          done
+          echo 'Quick capture did not open' >&2
+          exit 1
+          TEST
