@@ -1,0 +1,5 @@
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/new_entry" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_bg" android:padding="10dp" android:gravity="center"
+    android:drawableStart="@drawable/pocket" android:drawablePadding="6dp"
+    android:textColor="#25251f" android:textSize="15sp" android:textStyle="bold" android:text="Новая запись"/>
