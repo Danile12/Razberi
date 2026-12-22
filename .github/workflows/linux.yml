@@ -1,0 +1,39 @@
+name: Linux
+on:
+  push:
+    paths:
+      - 'linux/**'
+      - 'web/**'
+      - 'vendor.ps1'
+      - '.github/workflows/linux.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and inspect both packages
+        run: |
+          /usr/bin/python3 linux/build.py
+          dpkg-deb --info dist/Razberi-linux.deb
+          tar xzf dist/Razberi-linux.tar.gz -C "$RUNNER_TEMP"
+          test -x "$RUNNER_TEMP/Razberi/razberi"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/classes" android/LanClient.java windows/SyncCheck.java
+      - name: Install on Ubuntu
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ./dist/Razberi-linux.deb xvfb xauth desktop-file-utils python3-xlib
+          desktop-file-validate /usr/share/applications/razberi.desktop
+          test -x /usr/bin/razberi
+      - name: Check Qt WebEngine, persistence, backups and Android TLS sync
+        run: |
+          export CLASSES="$RUNNER_TEMP/classes"
+          xvfb-run -a /usr/bin/python3 linux/test.py /usr/share/razberi
+          xvfb-run -a /usr/bin/python3 linux/test.py "$RUNNER_TEMP/Razberi"
